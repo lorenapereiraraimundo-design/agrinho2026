@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AgroKart 3D - Joke Edition</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: 'Arial Black', Gadget, sans-serif;
+        }
+
+        body {
+            background: #09021a;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            overflow: hidden;
+            color: white;
+        }
+
+        h1 {
+            margin-bottom: 12px;
+            font-size: 32px;
+            text-align: center;
+            color: #ffd700;
+            text-shadow: 3px 3px 0px #ff3333, -2px -2px 0px #000;
+            letter-spacing: 4px;
+        }
+
+        #game-container {
+            position: relative;
+            width: 800px;
+            height: 500px;
+            border: 6px solid #ffd700;
+            border-radius: 20px;
+            overflow: hidden;
+            box-shadow: 0 20px 50px rgba(153, 0, 255, 0.4);
+        }
+
+        #canvas3d {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+
+        /* --- INTERFACE HUD --- */
+        #hud-display {
+            position: absolute;
+            top: 15px;
+            left: 15px;
+            right: 15px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: rgba(12, 5, 32, 0.9);
+            padding: 8px 25px;
+            border-radius: 30px;
+            border: 3px solid #ff00ff;
+            font-size: 18px;
+            z-index: 20;
+            pointer-events: none;
+        }
+
+        .bar-bg {
+            width: 140px;
+            height: 18px;
+            background: #222;
+            border-radius: 10px;
+            display: inline-block;
+            vertical-align: middle;
+            margin-left: 6px;
+            border: 2px solid #fff;
+            overflow: hidden;
+        }
+
+        #eco-progress { width: 100%; height: 100%; background: #00ff66; transition: width 0.2s; }
+
+        #item-slot {
+            width: 48px;
+            height: 48px;
+            background: #1a1a1a;
+            border: 3px solid #ffd700;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 26px;
+            box-shadow: 0 0 8px #ffd700;
+        }
+
+        /* --- TELAS SOBREPOSTAS --- */
+        .modal-screen {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(10, 3, 28, 0.96);
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            z-index: 30; text-align: center; padding: 25px;
+        }
+
+        .modal-screen h2 { font-size: 38px; color: #ffd700; margin-bottom: 15px; text-shadow: 4px 4px 0px #ff2222; }
+        .modal-screen p { font-size: 16px; max-width: 520px; margin-bottom: 25px; font-family: sans-serif; font-weight: bold; line-height: 1.5; }
+        
+        .joke-box {
+            font-style: italic;
+            color: #00ffcc;
+            background: rgba(255, 255, 255, 0.05);
+            padding: 12px;
+            border-radius: 10px;
+            margin-bottom: 20px;
+            max-width: 600px;
+            border-left: 4px solid #ff00ff;
+        }
+
+        button {
+            background: #ff00ff; color: white; border: 3px solid #fff;
+            padding: 12px 40px; font-size: 20px; font-weight: bold;
+            border-radius: 50px; cursor: pointer; box-shadow: 0 5px 0px #9900aa;
+        }
+        button:active { transform: translateY(3px); box-shadow: 0 2px 0px #9900aa; }
+        #game-over-screen { display: none; }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+
+    <h1>🏎️ AGROKART NEON 3D 🏎️</h1>
+
+    <div id="game-container">
+        <canvas id="canvas3d"></canvas>
+
+        <div id="hud-display">
+            <div>SCORE: <span id="score-txt" style="color: #ffd700;">0000</span></div>
+            <div id="item-slot">❓</div>
+            <div>
+                ECO: <div class="bar-bg"><div id="eco-progress"></div></div>
+            </div>
+        </div>
+
+        <div id="start-screen" class="modal-screen">
+            <h2>MUNDO COLORIDO 3D</h2>
+            <p>Corra sob um céu neon estilizado! Desvie dos obstáculos e recolha os itens flutuantes cruzando o horizonte espacial.</p>
+            <p style="color: #ffd700;">Controles: Setas Direcionais [ ⬅️ ] [ ➡️ ]</p>
+            <button onclick="startGame()">START RACE</button>
+        </div>
+
+        <div id="game-over-screen" class="modal-screen">
+            <h2>FIM DA CORRIDA</h2>
+            <p id="final-msg"></p>
+            <div id="joke-txt" class="joke-box"></div>
+            <p>PONTOS FINAIS: <strong id="final-score-txt" style="color: #ffd700; font-size: 28px;">0</strong></p>
+            <button onclick="restartGame()">RETRY</button>
+        </div>
+    </div>
+
+    <script>
+        const scoreTxt = document.getElementById('score-txt');
+        const ecoProgress = document.getElementById('eco-progress');
+        const itemSlot = document.getElementById('item-slot');
+        const startScreen = document.getElementById('start-screen');
+        const gameOverScreen = document.getElementById('game-over-screen');
+        const finalScoreTxt = document.getElementById('final-score-txt');
+        const finalMsg = document.getElementById('final-msg');
+        const jokeTxt = document.getElementById('joke-txt');
+
+        let score = 0;
+        let ecoLevel = 100;
+        let gameActive = false;
+        let activePowerUp = null;
+        let isPowerUpActive = false;
+        let spawnTimer = 0;
+        let hueClock = 0;
+
+        const lanesX = [-5, 0, 5];
+        let currentLane = 1;
+        let targetCarX = 0;
+
+        let scene, camera, renderer;
+        let car3D; 
+        let elements3D = []; 
+        let trackSegments = []; 
+        let leftNeonWalls = [], rightNeonWalls = [];
+
+        const poolItems = [
+            { type: 'powerup', emoji: '❓' },
+            { type: 'good', emoji: '🌱' },  
+            { type: 'good', emoji: '💧' },  
+            { type: 'bad', emoji: '🔥' },   
+            { type: 'bad', emoji: '💨' }    
+        ];
+
+        function createEmojiTexture(emoji) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 128;
+            canvas.height = 128;
+            const ctx = canvas.getContext('2d');
+            
+            ctx.font = '90px Arial';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(emoji, 64, 64);
+
+            const texture = new THREE.CanvasTexture(canvas);
+            return texture;
+        }
+
+        function init3DEngine() {
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x120324); 
+            scene.fog = new THREE.FogExp2(0x240935, 0.025); 
+
+            camera = new THREE.PerspectiveCamera(60, 800 / 500, 0.1, 1000);
+            camera.position.set(0, 3.8, 7.5);
+            camera.lookAt(0, 1.3, -5);
+
+            renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('canvas3d'), antialias: true });
+            renderer.setSize(800, 500);
+
+            const ambientLight = new THREE.AmbientLight(0x332255, 0.9);
+            scene.add(ambientLight);
+
+            const dirLight = new THREE.DirectionalLight(0xffffff, 1.0);
+            dirLight.position.set(0, 20, 10);
+            scene.add(dirLight);
+
+            car3D = new THREE.Group();
+            
+            const bodyGeo = new THREE.BoxGeometry(1.5, 0.35, 2.0);
+            const bodyMat = new THREE.MeshStandardMaterial({ color: 0x00ff66, roughness: 0.1, metalness: 0.5 });
+            const bodyMesh = new THREE.Mesh(bodyGeo, bodyMat);
+            bodyMesh.position.y = 0.4;
+            car3D.add(bodyMesh);
+
+            const wingGeo = new THREE.BoxGeometry(1.9, 0.1, 0.4);
+            const wingMat = new THREE.MeshStandardMaterial({ color: 0xff1155 });
+            const wingMesh = new THREE.Mesh(wingGeo, wingMat);
+            wingMesh.position.set(0, 0.9, 0.8);
+            car3D.add(wingMesh);
+
+            const wheelGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.3, 16);
+            const wheelMat = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.9 });
+            
+            const positions = [[-0.85, 0.32, 0.6], [0.85, 0.32, 0.6], [-0.85, 0.32, -0.6], [0.85, 0.32, -0.6]];
+            positions.forEach(pos => {
+                const wMesh = new THREE.Mesh(wheelGeo, wheelMat);
+                wMesh.rotation.z = Math.PI / 2;
+                wMesh.position.set(pos[0], pos[1], pos[2]);
+                car3D.add(wMesh);
+            });
+
+            scene.add(car3D);
+            createRainbowTrack();
+        }
+
+        function createRainbowTrack() {
+            const segmentLength = 20;
+            const totalSegments = 15;
+
+            for (let i = 0; i < totalSegments; i++) {
+                const segmentGeo = new THREE.PlaneGeometry(15, segmentLength);
+                const colorHex = new THREE.Color().setHSL((i / totalSegments), 1.0, 0.5);
+                const segmentMat = new THREE.MeshStandardMaterial({ 
+                    color: colorHex, 
+                    roughness: 0.2, 
+                    metalness: 0.3,
+                    side: THREE.DoubleSide 
+                });
+
+                const segmentMesh = new THREE.Mesh(segmentGeo, segmentMat);
+                segmentMesh.rotation.x = -Math.PI / 2;
+                segmentMesh.position.set(0, 0, -i * segmentLength);
+                scene.add(segmentMesh);
+                trackSegments.push(segmentMesh);
+
+                const wallGeo = new THREE.BoxGeometry(0.4, 0.8, segmentLength);
+                const wallMatL = new THREE.MeshBasicMaterial({ color: colorHex });
+                const wallMatR = new THREE.MeshBasicMaterial({ color: colorHex });
+
+                const lWall = new THREE.Mesh(wallGeo, wallMatL);
+                lWall.position.set(-7.5, 0.4, -i * segmentLength);
+                scene.add(lWall);
+                leftNeonWalls.push(lWall);
+
+                const rWall = new THREE.Mesh(wallGeo, wallMatR);
+                rWall.position.set(7.5, 0.4, -i * segmentLength);
+                scene.add(rWall);
+                rightNeonWalls.push(rWall);
+            }
+        }
+
+        document.addEventListener('keydown', (e) => {
+            if (!gameActive) return;
+            if (e.key === 'ArrowLeft' && currentLane > 0) {
+                currentLane--;
+                car3D.rotation.y = 0.25;
+                car3D.rotation.z = 0.15;
+            } else if (e.key === 'ArrowRight' && currentLane < lanesX.length - 1) {
+                currentLane++;
+                car3D.rotation.y = -0.25;
+                car3D.rotation.z = -0.15;
+            }
+            targetCarX = lanesX[currentLane];
+        });
+
+        document.addEventListener('keyup', (e) => {
+            if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+                car3D.rotation.y = 0;
+                car3D.rotation.z = 0;
+            }
+        });
+
+        function gameLoop() {
+            if (!gameActive) return;
+            requestAnimationFrame(gameLoop);
+
+            car3D.position.x += (targetCarX - car3D.position.x) * 0.18;
+
+            let speed = (isPowerUpActive && activePowerUp === 'cogumelo') ? 1.6 : 0.95;
+            hueClock += 0.005;
+
+            for (let i = 0; i < trackSegments.length; i++) {
+                trackSegments[i].position.z += speed;
+                leftNeonWalls[i].position.z += speed;
+                rightNeonWalls[i].position.z += speed;
+
+                if (trackSegments[i].position.z > 20) {
+                    trackSegments[i].position.z -= 300;
+                    leftNeonWalls[i].position.z -= 300;
+                    rightNeonWalls[i].position.z -= 300;
+                }
+
+                const dynamicHue = (hueClock + (i / trackSegments.length)) % 1.0;
+                const nextColor = new THREE.Color().setHSL(dynamicHue, 1.0, 0.5);
+                
+                trackSegments[i].material.color.copy(nextColor);
+                leftNeonWalls[i].material.color.copy(nextColor);
+                rightNeonWalls[i].material.color.copy(nextColor);
+            }
+
+            spawnTimer++;
+            if(spawnTimer > 35) {
+                spawnTimer = 0;
+                generate3DObject();
+            }
+
+            for (let i = elements3D.length - 1; i >= 0; i--) {
+                let obj = elements3D[i];
+                obj.mesh.position.z += speed;
+                
+                obj.mesh.position.y = 0.8 + Math.sin(Date.now() * 0.005 + obj.mesh.position.z) * 0.15;
+                obj.mesh.lookAt(camera.position);
+
+                if (obj.mesh.position.z > -0.4 && obj.mesh.position.z < 1.1) {
+                    let distanceX = Math.abs(obj.mesh.position.x - car3D.position.x);
+                    if (distanceX < 1.3) {
+                        triggerCollision(obj);
+                        scene.remove(obj.mesh);
+                        elements3D.splice(i, 1);
+                        continue;
+                    }
+                }
+
+                if (obj.mesh.position.z > 15) {
+                    scene.remove(obj.mesh);
+                    elements3D.splice(i, 1);
+                }
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        function generate3DObject() {
+            const config = poolItems[Math.floor(Math.random() * poolItems.length)];
+            
+            let geo = new THREE.PlaneGeometry(1.6, 1.6);
+            let texture = createEmojiTexture(config.emoji);
+            let mat = new THREE.MeshBasicMaterial({ 
+                map: texture, 
+                transparent: true,
+                side: THREE.DoubleSide
+            });
+            let mesh = new THREE.Mesh(geo, mat);
+
+            let randomLane = lanesX[Math.floor(Math.random() * lanesX.length)];
+            mesh.position.set(randomLane, 0.8, -120);
+            
+            scene.add(mesh);
+            elements3D.push({ mesh: mesh, type: config.type });
+        }
+
+        function triggerCollision(obj) {
+            if (obj.type === 'powerup') {
+                activatePowerUpEffect();
+                return;
+            }
+
+            if (obj.type === 'good') {
+                score += (isPowerUpActive && activePowerUp === 'cogumelo') ? 30 : 15;
+                scoreTxt.innerText = String(score).padStart(4, '0');
+                ecoLevel = Math.min(100, ecoLevel + 6);
+            } else if (obj.type === 'bad') {
+                if (!(isPowerUpActive && activePowerUp === 'estrela')) {
+                    ecoLevel -= 20;
+                }
+            }
+
+            ecoProgress.style.width = ecoLevel + '%';
+            if (ecoLevel <= 0) terminateRace();
+        }
+
+        function activatePowerUpEffect() {
+            if (isPowerUpActive) return;
+            const powerUps = ['cogumelo', 'estrela'];
+            activePowerUp = powerUps[Math.floor(Math.random() * powerUps.length)];
+            isPowerUpActive = true;
+            itemSlot.innerText = activePowerUp === 'cogumelo' ? '🍄' : '⭐';
+
+            if (activePowerUp === 'estrela') {
+                car3D.children[0].material.color.setHex(0xffffff);
+            }
+
+            setTimeout(() => {
+                isPowerUpActive = false;
+                activePowerUp = null;
+                itemSlot.innerText = "❓";
+                car3D.children[0].material.color.setHex(0x00ff66);
+            }, 5000);
+        }
+
+        function startGame() {
+            startScreen.style.display = 'none';
+            gameOverScreen.style.display = 'none';
+            score = 0; ecoLevel = 100; currentLane = 1;
+            targetCarX = 0; car3D.position.set(0, 0, 0);
+            scoreTxt.innerText = "0000";
+            itemSlot.innerText = "❓";
+            ecoProgress.style.width = '100%';
+            gameActive = true;
+
+            elements3D.forEach(el => scene.remove(el.mesh));
+            elements3D = [];
+
+            gameLoop();
+        }
+
+        // --- MOTOR DE PIADAS INTERATIVO ADICIONADO AQUI ---
+        function terminateRace() {
+            gameActive = false;
+            finalScoreTxt.innerText = score;
+            
+            let message = "";
+            let joke = "";
+
+            if (score <= 50) {
+                message = "Pilotagem desastrosa! A ecologia colapsou muito rápido.";
+                joke = "💬 Piada do fiscal técnico: 'Seu pneu está tão careca que se você passar por cima de uma moeda de 1 real, você consegue adivinhar se é cara ou coroa!' 🪙";
+            } else if (score > 50 && score < 200) {
+                message = "Corrida mediana. Dá para melhorar essa linha de corrida!";
+                joke = "💬 Piada do mecânico: 'Sabe por que o carro elétrico não consegue jogar futebol? Porque ele não tem arranque pra chutar, ele só tem tração elétrica!' 🔋";
+            } else {
+                message = "INCRÍVEL! Vitória espetacular no Circuito Neon!";
+                joke = "💬 Piada dos rivais: 'Seu AgroKart corre tanto que o radar não tirou foto da sua placa, tirou foi um raio-X do motor!' ⚡🏎️";
+            }
+
+            finalMsg.innerText = message;
+            jokeTxt.innerText = joke;
+            gameOverScreen.style.display = 'flex';
+        }
+
+        function restartGame() { startGame(); }
+
+        window.onload = init3DEngine;
+    </script>
+</body>
+</html>
